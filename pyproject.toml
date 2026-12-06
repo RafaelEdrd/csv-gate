@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "csv-gate"
+version = "0.1.0"
+description = "Valida CSV contra um contrato JSON versionado, com foco em formatos brasileiros"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["data-quality", "csv", "data-contract", "validation"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3,<10", "ruff>=0.13,<1.0"]
+
+[project.scripts]
+csv-gate = "csv_gate.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["csv_gate*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "I", "UP"]

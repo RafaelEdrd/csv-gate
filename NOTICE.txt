@@ -1,0 +1,9 @@
+Rafael Analyst. Projeto demonstrativo independente.
+
+Copyright (c) 2026 Rafael Analyst. Todos os direitos reservados.
+
+Este repositório não oferece licença pública de reutilização, distribuição
+ou uso comercial. O código-fonte é apresentado para fins de avaliação técnica.
+Consulte o titular para condições de uso.
+
+Todos os dados de exemplo são integralmente fictícios e gerados para este projeto.
