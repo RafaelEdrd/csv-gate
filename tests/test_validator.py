@@ -107,9 +107,10 @@ def test_colunas_extras_permitidas_e_opcional_ausente(tmp_path):
 
 def test_bom_encoding_e_nulos(tmp_path):
     # O BOM não é engolido: aparece como violação própria (e deforma o 1º nome de coluna).
-    assert codes(run(tmp_path, b"\xef\xbb\xbf" + HEAD.encode(), raw=True))["bom"] == 1
-    assert codes(run(tmp_path, b"id;valor\n\xff\n", raw=True)) == {"encoding": 1}
-    assert codes(run(tmp_path, b"id;valor\n1\x00;2\n", raw=True)) == {"encoding": 1}
+    assert codes(run(tmp_path, b"\xef\xbb\xbf" + HEAD.encode(), raw=True)) == {"bom": 1}
+    ok = HEAD.encode()
+    assert codes(run(tmp_path, ok + b"1;1,00;05/12/2026;n\xff;\n", raw=True)) == {"encoding": 1}
+    assert codes(run(tmp_path, ok + b"1\x00;1,00;05/12/2026;novo;\n", raw=True)) == {"encoding": 1}
 
 
 def test_utf8_sig_declarado_aceita_bom(tmp_path):
@@ -177,3 +178,46 @@ def test_espacos_nas_pontas_so_com_permissao_explicita(tmp_path):
     com = contract(columns=[{**texto, "allow_surrounding_whitespace": True}], dataset={"delimiter": ";"})
     assert codes(run(tmp_path, "t\n x \n", sem)) == {"whitespace": 1}
     assert run(tmp_path, "t\n x \n", com).valid
+
+
+def test_linha_reportada_e_a_primeira_do_registro_multilinha(tmp_path):
+    # O registro 1 ocupa as linhas 2 a 4; o erro de tipo deve apontar a linha 2.
+    r = run(tmp_path, HEAD + 'x;1,00;05/12/2026;novo;"a\nb\nc"\n1;1,00;05/12/2026;novo;\n')
+    assert [(v.code, v.line) for v in r.violations] == [("type", 2)]
+
+
+def test_erro_de_encoding_no_meio_e_reportado_uma_vez_e_encerra(tmp_path):
+    # O decodificador lê em blocos, então violações anteriores no mesmo bloco podem não
+    # aparecer: um arquivo com bytes inválidos não é confiável. O que se garante é o código.
+    ok = HEAD.encode()
+    r = run(tmp_path, ok + b"1;1,00;05/12/2026;novo;\n1;1,00;05/12/2026;n\xff;\n", raw=True)
+    assert codes(r)["encoding"] == 1
+
+
+def test_nao_altera_o_limite_de_campo_global_do_csv(tmp_path):
+    import csv
+
+    antes = csv.field_size_limit()
+    run(tmp_path, HEAD + "1;1,00;05/12/2026;novo;\n")
+    assert csv.field_size_limit() == antes
+
+
+def test_memoria_nao_cresce_com_o_tamanho_do_arquivo(tmp_path):
+    import tracemalloc
+
+    c = contract(columns=[{"name": "a", "type": "string", "nullable": True}], dataset={"delimiter": ";"})
+
+    def pico(linhas):
+        f = tmp_path / f"g{linhas}.csv"
+        with f.open("w") as h:
+            h.write("a\n")
+            h.writelines("valor-qualquer-de-tamanho-razoavel\n" for _ in range(linhas))
+        tracemalloc.start()
+        r = validate_file(f, c)
+        _, p = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        assert r.valid and r.rows_checked == linhas
+        return p
+
+    pequeno, grande = pico(30_000), pico(120_000)  # arquivo 4x maior
+    assert grande < pequeno * 1.5  # a versão que lia tudo em memória crescia ~4x

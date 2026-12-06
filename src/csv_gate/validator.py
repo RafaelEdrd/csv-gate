@@ -1,15 +1,15 @@
-"""Validação de CSV em streaming contra um contrato.
+"""Validação de CSV contra um contrato, com leitura incremental.
 
-Lê o arquivo uma vez, linha a linha, sem carregá-lo inteiro na memória (exceto
-os conjuntos de unicidade, que são limitados por ``max_rows``). Nada é corrigido
-em silêncio: o que não bate com o contrato vira uma violação.
+O arquivo é percorrido duas vezes: uma para tamanho e SHA-256, outra para validar
+registro a registro, sem carregá-lo inteiro na memória. O que cresce com o arquivo
+são só os conjuntos de unicidade (limitados por ``max_rows``). Nada é corrigido em
+silêncio: o que não bate com o contrato vira uma violação.
 """
 
 from __future__ import annotations
 
 import csv
 import hashlib
-import io
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -117,67 +117,81 @@ def validate_file(
     out = _Collector(result, max_violations, show_values)
     ds = contract.dataset
 
-    data = file.read_bytes() if file.stat().st_size <= ds.max_bytes else b""
-    result.input_bytes = file.stat().st_size
+    # Primeira passada: só tamanho, SHA-256 e os 3 primeiros bytes, em blocos de 1 MiB.
+    digest = hashlib.sha256()
+    head = b""
+    with file.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            if not head:
+                head = block[:3]
+            digest.update(block)
+            result.input_bytes += len(block)
+    result.input_sha256 = digest.hexdigest()
     if result.input_bytes > ds.max_bytes:
-        # Não lemos o conteúdo inteiro: só o hash em blocos, e paramos a validação.
-        digest = hashlib.sha256()
-        with file.open("rb") as handle:
-            for block in iter(lambda: handle.read(1 << 20), b""):
-                digest.update(block)
-        result.input_sha256 = digest.hexdigest()
         out.add("max_bytes", None, None, f"arquivo acima do limite de {ds.max_bytes} bytes")
         return result
-    result.input_sha256 = hashlib.sha256(data).hexdigest()
-
-    if data.startswith(b"\xef\xbb\xbf") and ds.encoding != "utf-8-sig":
+    if head.startswith(b"\xef\xbb\xbf") and ds.encoding != "utf-8-sig":
+        # Uma só violação: o BOM deforma o 1º nome de coluna, e o resto seria cascata.
         out.add("bom", 1, None, "o arquivo começa com BOM UTF-8, mas o contrato não declara utf-8-sig")
+        return result
+
+    # Segunda passada: leitura incremental. O limite de campo do módulo csv é global;
+    # restauramos o valor anterior para não alterar o processo de quem usa a biblioteca.
+    previous_limit = csv.field_size_limit(MAX_FIELD_BYTES)
     try:
-        text = data.decode(ds.encoding)
+        with file.open("r", encoding=ds.encoding, newline="") as handle:
+            _scan(handle, contract, result, out)
     except UnicodeDecodeError as error:
         out.add("encoding", None, None, f"bytes inválidos para {ds.encoding} na posição {error.start}")
-        return result
-    if "\x00" in text:
-        out.add("encoding", None, None, "o arquivo contém bytes nulos")
-        return result
+    finally:
+        csv.field_size_limit(previous_limit)
+    return result
 
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter=ds.delimiter, strict=True)
-    csv.field_size_limit(MAX_FIELD_BYTES)
+
+def _scan(handle, contract: Contract, result: Result, out: _Collector) -> None:
+    ds = contract.dataset
+    reader = csv.reader(handle, delimiter=ds.delimiter, strict=True)
     columns = {c.name: c for c in contract.columns}
 
     try:
         header = next(reader)
     except StopIteration:
         out.add("empty", None, None, "arquivo vazio, sem cabeçalho")
-        return result
+        return
     except csv.Error as error:
         out.add("csv_syntax", 1, None, str(error))
-        return result
+        return
+    if any("\x00" in cell for cell in header):
+        out.add("encoding", None, None, "o arquivo contém bytes nulos")
+        return
 
     positions = _check_header(header, contract, out)
     if positions is None:
-        return result
+        return
 
     seen_single: dict[str, set[str]] = {c.name: set() for c in contract.columns if c.unique}
     seen_group: dict[tuple[str, ...], set[tuple[str, ...]]] = {g: set() for g in contract.unique_together}
     width = len(header)
 
     while True:
+        line = reader.line_num + 1  # primeira linha física do registro (campos podem ter quebras)
         try:
             row = next(reader)
         except StopIteration:
             break
         except csv.Error as error:
-            out.add("csv_syntax", reader.line_num, None, str(error))
-            return result
-        line = reader.line_num
+            out.add("csv_syntax", line, None, str(error))
+            return
+        if any("\x00" in cell for cell in row):
+            out.add("encoding", line, None, "o arquivo contém bytes nulos")
+            return
         if not row:
             out.add("blank_line", line, None, "linha em branco")
             continue
         result.rows_checked += 1
         if result.rows_checked > ds.max_rows:
             out.add("max_rows", line, None, f"mais de {ds.max_rows} linhas de dados")
-            return result
+            return
         if len(row) != width:
             out.add("row_shape", line, None, f"{len(row)} campos, o cabeçalho tem {width}")
             continue
@@ -210,7 +224,6 @@ def validate_file(
 
     if result.rows_checked < ds.min_rows:
         out.add("min_rows", None, None, f"{result.rows_checked} linhas de dados, o mínimo é {ds.min_rows}")
-    return result
 
 
 def _unique(out: _Collector, seen: set[str], value: str, line: int, name: str, message: str) -> None:
