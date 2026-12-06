@@ -1,0 +1,13 @@
+{
+  "contract_version": 1,
+  "name": "pedidos-sinteticos",
+  "dataset": {"encoding": "utf-8", "delimiter": ";", "min_rows": 1},
+  "columns": [
+    {"name": "pedido_id", "type": "integer", "unique": true, "min": 1},
+    {"name": "cliente", "type": "string", "pattern": "CLI-[0-9]{4}"},
+    {"name": "valor", "type": "decimal", "min": "0.01", "max_decimal_places": 2},
+    {"name": "data", "type": "date", "format": "%d/%m/%Y", "min": "2026-01-01"},
+    {"name": "status", "type": "enum", "values": ["novo", "pago", "cancelado"]},
+    {"name": "obs", "type": "string", "nullable": true, "max_length": 40}
+  ]
+}

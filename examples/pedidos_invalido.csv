@@ -1,0 +1,5 @@
+pedido_id;cliente;valor;data;status;obs
+1;CLI-0001;150,00;05/03/2026;novo;
+1;CLI-0002;12.5;31/02/2026;pago;
+3;cli-3;0,00;07/12/2025;enviado;
+4;CLI-0004;10,505;08/03/2026;novo

@@ -1,0 +1,4 @@
+pedido_id;cliente;valor;data;status;obs
+1;CLI-0001;150,00;05/03/2026;novo;
+2;CLI-0002;1.234,56;06/03/2026;pago;entrega expressa
+3;CLI-0003;89,90;07/03/2026;cancelado;
