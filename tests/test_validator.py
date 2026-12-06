@@ -152,3 +152,28 @@ def test_campo_gigante_vira_erro_de_sintaxe(tmp_path):
 def test_arquivo_inexistente_e_erro_tecnico(tmp_path):
     with pytest.raises(OSError):
         validate_file(tmp_path / "nada.csv", contract())
+
+
+def test_pattern_exige_correspondencia_completa(tmp_path):
+    c = contract(
+        columns=[{"name": "cod", "type": "string", "pattern": "[A-Z]{3}"}],
+        dataset={"delimiter": ";"},
+    )
+    assert run(tmp_path, "cod\nABC\n", c).valid
+    assert codes(run(tmp_path, "cod\nABCD\n", c)) == {"pattern": 1}
+    assert codes(run(tmp_path, "cod\nxABC\n", c)) == {"pattern": 1}
+
+
+def test_min_rows_aceita_exatamente_o_minimo(tmp_path):
+    c = contract(dataset={"delimiter": ";", "min_rows": 2})
+    um = HEAD + "1;1,00;05/12/2026;novo;\n"
+    assert codes(run(tmp_path, um, c)) == {"min_rows": 1}
+    assert run(tmp_path, um + "2;1,00;05/12/2026;novo;\n", c).valid
+
+
+def test_espacos_nas_pontas_so_com_permissao_explicita(tmp_path):
+    texto = {"name": "t", "type": "string", "pattern": " x "}
+    sem = contract(columns=[texto], dataset={"delimiter": ";"})
+    com = contract(columns=[{**texto, "allow_surrounding_whitespace": True}], dataset={"delimiter": ";"})
+    assert codes(run(tmp_path, "t\n x \n", sem)) == {"whitespace": 1}
+    assert run(tmp_path, "t\n x \n", com).valid
