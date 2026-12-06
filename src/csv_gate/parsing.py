@@ -85,7 +85,13 @@ def parse_date(text: str, fmt: str) -> date:
     except ValueError as error:
         raise ValueError("data inválida ou fora do formato") from error
     # strptime aceita "1/2/2026" para %d/%m/%Y; a ida e volta exige a escrita exata.
-    if parsed.strftime(fmt) != text:
+    # Não usa strftime: ele não preenche o ano com zeros em todas as plataformas.
+    exact = (
+        fmt.replace("%d", f"{parsed.day:02d}")
+        .replace("%m", f"{parsed.month:02d}")
+        .replace("%Y", f"{parsed.year:04d}")
+    )
+    if exact != text:
         raise ValueError("data fora do formato exato")
     return parsed.date()
 

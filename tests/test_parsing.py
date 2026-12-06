@@ -162,3 +162,13 @@ def test_formatos_de_data_aceitos_no_contrato(formato):
 def test_formatos_de_data_recusados_no_contrato(formato):
     with pytest.raises(ValueError):
         check_date_format(formato)
+
+
+def test_data_com_ano_de_menos_de_quatro_digitos_e_aceita_com_zeros():
+    from datetime import date
+
+    from csv_gate.parsing import parse_date
+
+    assert parse_date("05/12/0026", "%d/%m/%Y") == date(26, 12, 5)
+    with __import__("pytest").raises(ValueError):
+        parse_date("05/12/26", "%d/%m/%Y")
