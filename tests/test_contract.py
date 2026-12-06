@@ -128,3 +128,16 @@ def test_load_erros_de_arquivo(tmp_path):
     grande.write_bytes(b" " * (1024 * 1024 + 1))
     with pytest.raises(ContractError, match="limite"):
         load_contract(grande)
+
+
+@pytest.mark.parametrize("padrao", ["(a+)+$", "(a*)*", "(a|b+)+c", "([a-z]+\\.?)+", "(x+){2,}"])
+def test_rejeita_repeticao_ilimitada_aninhada(padrao):
+    raw = base(columns=[{"name": "s", "type": "string", "pattern": padrao}])
+    assert any("ReDoS" in p for p in problems(raw))
+
+
+@pytest.mark.parametrize(
+    "padrao", ["CLI-[0-9]{4}", "[A-Z]+(-[0-9]+)?", "(ab)+", "([a-z]{1,5}\\.)+", "[0-9]+,[0-9]{2}"]
+)
+def test_aceita_padroes_comuns(padrao):
+    parse_contract(base(columns=[{"name": "s", "type": "string", "pattern": padrao}]))

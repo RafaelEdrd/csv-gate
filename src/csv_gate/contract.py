@@ -46,6 +46,49 @@ _NAME_RE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
 _DECIMAL_BOUND_RE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 
 
+try:  # o parser de regex da biblioteca padrão mudou de nome na 3.11
+    import re._parser as _sre_parse  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    import sre_parse as _sre_parse  # type: ignore[no-redef]
+
+_UNBOUNDED = _sre_parse.MAXREPEAT
+_REPEATS = {_sre_parse.MAX_REPEAT, _sre_parse.MIN_REPEAT}
+
+
+def _has_unbounded_repeat(node) -> bool:
+    for op, av in node:
+        if op in _REPEATS and av[1] == _UNBOUNDED:
+            return True
+        for part in _children(av):
+            if _has_unbounded_repeat(part):
+                return True
+    return False
+
+
+def _children(av):
+    items = av if isinstance(av, (tuple, list)) else (av,)
+    for item in items:
+        if isinstance(item, _sre_parse.SubPattern):
+            yield item
+        elif isinstance(item, (tuple, list)):
+            yield from _children(item)
+
+
+def _nested_repeat(node) -> bool:
+    """Repetição que pode se repetir (+, *, {n,}) contendo outra repetição ilimitada."""
+    for op, av in node:
+        if op in _REPEATS and av[1] > 1 and _has_unbounded_repeat(av[2]):
+            return True
+        if any(_nested_repeat(part) for part in _children(av)):
+            return True
+    return False
+
+
+def has_nested_unbounded_repeat(pattern: str) -> bool:
+    """Heurística contra ReDoS: ``(a+)+``, ``(a*)*``, ``(\\d+\\.?)+``. Não pega todos os casos."""
+    return _nested_repeat(_sre_parse.parse(pattern))
+
+
 class ContractError(Exception):
     """Contrato inválido. ``problems`` lista cada falha com o caminho do campo."""
 
@@ -222,6 +265,13 @@ def _parse_column(check: _Checker, raw: Any, index: int) -> Column | None:
                     options["pattern"] = re.compile(text)
                 except re.error as error:
                     check.add(f"{path}.pattern", f"expressão regular inválida ({error})")
+                else:
+                    if has_nested_unbounded_repeat(text):
+                        check.add(
+                            f"{path}.pattern",
+                            "repetição ilimitada dentro de outra repetição (risco de ReDoS); "
+                            "simplifique ou use limites, ex.: {1,20}",
+                        )
         low = check.integer(path, raw, "min_length", None, 0)
         high = check.integer(path, raw, "max_length", None, 0)
         if low is not None and high is not None and low > high:

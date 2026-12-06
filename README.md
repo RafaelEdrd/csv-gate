@@ -51,7 +51,7 @@ Tipos: `string` (pattern, min_length, max_length), `integer` (min, max, allow_le
 
 Decimais seguem o padrão brasileiro por padrão (`1.234,56`). Dinheiro usa `Decimal`, nunca `float`.
 
-Um contrato mal formado é recusado com **todos** os problemas listados de uma vez: chave desconhecida, chave JSON repetida, regex quebrada, `min` maior que `max`, opção que não se aplica ao tipo.
+Padrões regex com repetição ilimitada aninhada (`(a+)+`) são recusados como risco de ReDoS (heurística, ver SECURITY.md). Um contrato mal formado é recusado com **todos** os problemas listados de uma vez: chave desconhecida, chave JSON repetida, regex quebrada, `min` maior que `max`, opção que não se aplica ao tipo.
 
 ## Decisões de design (e o que ficou de fora)
 
@@ -59,7 +59,7 @@ Um contrato mal formado é recusado com **todos** os problemas listados de uma v
 - **Unicidade por coluna conta só valores válidos.** Um `id` repetido é duplicado mesmo que outra coluna da linha esteja errada; um valor que já falhou no tipo não entra na comparação.
 - **Relatório determinístico.** Sem data/hora e sem caminho absoluto; traz o SHA-256 do CSV e do contrato. Mesma entrada, mesmo JSON.
 - **Valores só com `--show-values`**, cortados em 60 caracteres, para o relatório não vazar dado.
-- **Lê o arquivo em memória** (limite padrão 50 MiB). Para arquivos maiores seria preciso leitura em blocos com detecção de encoding; não está implementado.
+- **Leitura incremental, duas passadas** (hash e validação). Medido com 40 MiB: pico de ~2 MiB de memória, fora os conjuntos de unicidade. O limite padrão de 50 MiB existe para o tempo, não para a memória.
 - **Não infere schema, não corrige, não converte.** Só valida.
 - **Não cobre** regras entre colunas além de `unique_together` (ex.: `fim >= inicio`).
 
@@ -71,7 +71,7 @@ ruff check .
 pytest -q
 ```
 
-151 testes: conversores, contrato, validador, CLI, exemplos e um fuzz com 400 entradas de bytes aleatórios (semente fixa) que exige zero exceções. Uma checagem de mutação manual (trocar `<` por `<=`, `fullmatch` por `match`, desligar unicidade, etc.) apontou 3 lacunas na primeira versão dos testes; elas foram fechadas.
+166 testes: conversores, contrato, validador, CLI, exemplos e um fuzz com 400 entradas de bytes aleatórios (semente fixa) que exige zero exceções. Uma checagem de mutação manual (trocar `<` por `<=`, `fullmatch` por `match`, desligar unicidade, etc.) apontou 3 lacunas na primeira versão dos testes; elas foram fechadas.
 
 ## Windows
 
